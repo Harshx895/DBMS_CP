@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+
+# Environment variables (never commit these)
+.env
+frontend/.env
+
+# OS
+.DS_Store
+Thumbs.db

@@ -1,0 +1,610 @@
+# Warehouse Management System — Project Explanation Document
+
+> This document serves as the complete technical explanation of the WMS Course Project. It is structured to align with the required report format and provides detailed justifications for every design decision, RDBMS concept, and implementation detail.
+
+---
+
+## 1. Title
+
+**NexGenWMS — Enterprise Warehouse Management System**
+
+A full-stack, decoupled web application for managing warehouse operations including inventory tracking, order processing (inbound/outbound), employee management, and real-time analytics. Built on a 3NF-normalized MySQL relational database with advanced RDBMS features (Stored Procedures, Triggers, Cursors, Views, UDFs, Transactions).
+
+---
+
+## 2. Group Member Details
+
+| Roll No | PR No | Name | Batch |
+|---------|-------|------|-------|
+| _Fill_ | _Fill_ | _Fill_ | _Fill_ |
+| _Fill_ | _Fill_ | _Fill_ | _Fill_ |
+| _Fill_ | _Fill_ | _Fill_ | _Fill_ |
+
+> **Note**: Fill in your actual group member details before submission.
+
+---
+
+## 3. EER Diagram
+
+### 3.1 Entity-Relationship Overview
+
+The database is designed using the **Enhanced Entity-Relationship (EER)** model. The following entities and relationships exist:
+
+| Entity | Type | Description |
+|--------|------|-------------|
+| **Employee** | Superclass | Stores common employee attributes (Name, Email, DOB, Salary) |
+| **Manager** | Subclass of Employee | Specialization with `Bonus_Pct` attribute |
+| **Worker** | Subclass of Employee | Specialization with `Shift` attribute |
+| **Emp_Phone** | Weak Entity | Multivalued attribute decomposed into a separate table |
+| **Warehouse** | Strong Entity | Physical storage facility |
+| **Product** | Strong Entity | Items stored and traded |
+| **Category** | Strong Entity | Product classification |
+| **Inventory** | Associative Entity | Resolves M:N between Warehouse and Product |
+| **Supplier** | Strong Entity | External goods provider |
+| **Customer** | Strong Entity | External goods receiver |
+| **Orders** | Strong Entity | Unified transaction record for both INBOUND and OUTBOUND |
+| **Order_Item** | Weak Entity | Line items belonging to an order |
+
+### 3.2 Relationships
+
+| Relationship | Type | Between | Constraint |
+|-------------|------|---------|------------|
+| **Manages** | 1:1 | Manager ↔ Warehouse | Each warehouse has at most one manager (`UNIQUE` FK) |
+| **Belongs_To** | M:1 | Product → Category | Many products can share one category |
+| **Stocked_In** | M:N | Warehouse ↔ Product | Resolved via `Inventory` associative entity |
+| **Has_Phone** | 1:N | Employee → Emp_Phone | Multivalued attribute (one employee, many phones) |
+| **Is_A** | ISA | Employee → Manager / Worker | Total, disjoint specialization (EER inheritance) |
+| **Places (Outbound)** | M:1 | Orders → Customer | Many outbound orders can go to one customer |
+| **Receives (Inbound)** | M:1 | Orders → Supplier | Many inbound orders can come from one supplier |
+| **Contains** | 1:N | Orders → Order_Item | An order contains one or more line items |
+
+### 3.3 EER Concepts Demonstrated
+
+- **Generalization/Specialization (ISA Hierarchy)**: `Employee` is the superclass; `Manager` and `Worker` are disjoint subclasses. This models the real-world fact that every employee is either a manager or a worker, each with role-specific attributes.
+- **Weak Entity**: `Emp_Phone` depends on `Employee` for its existence — it has no independent primary key. Similarly, `Order_Item` is a weak entity dependent on `Orders`.
+- **Associative Entity**: `Inventory` resolves the M:N relationship between `Warehouse` and `Product`, carrying the intersection attribute `Quantity_On_Hand`.
+
+---
+
+## 4. Special Attributes & Keys Used
+
+### 4.1 Key Types
+
+| Table | Key | Type | Explanation |
+|-------|-----|------|-------------|
+| Employee | `Emp_ID` | **Primary Key** (Auto-increment) | Uniquely identifies each employee |
+| Employee | `Email` | **Candidate Key** (UNIQUE) | Alternative unique identifier |
+| Emp_Phone | `(Emp_ID, Phone_No)` | **Composite Primary Key** | Weak entity — both columns together form the PK |
+| Manager | `Emp_ID` | **Primary Key + Foreign Key** | PK references `Employee.Emp_ID` (ISA subclass) |
+| Worker | `Emp_ID` | **Primary Key + Foreign Key** | PK references `Employee.Emp_ID` (ISA subclass) |
+| Warehouse | `Manager_ID` | **Foreign Key (UNIQUE)** | Enforces the 1:1 relationship with Manager |
+| Inventory | `(Whs_ID, Product_ID)` | **Composite Primary Key** | Associative entity for M:N resolution |
+| Order_Item | `Item_ID` | **Primary Key** (Auto-increment) | Surrogate key for the weak entity |
+| Order_Item | `Order_ID` | **Foreign Key** | Identifies the parent order |
+| Product | `Category_ID` | **Foreign Key** | Links product to its category |
+| Orders | `Supplier_ID`, `Customer_ID` | **Foreign Keys** | Mutually exclusive — one is NULL depending on Order_Type |
+
+### 4.2 Special Attribute Types
+
+| Attribute | Type | Table | Explanation | 
+|-----------|------|-------|-------------|
+| `Phone_No` | **Multivalued** | Emp_Phone | An employee can have multiple phone numbers. Decomposed into a separate table per 1NF. |
+| `Age` | **Derived** | Employee_Directory_View | Not stored in the table. Dynamically computed from `DOB` using the `CalculateAge()` UDF. |
+| `Total_Value` | **Derived/Computed** | Stock_Valuation_View | Computed as `Quantity_On_Hand × Unit_Price` inside the SQL View. |
+| `Order_Type` | **Discriminator** | Orders | ENUM ('INBOUND', 'OUTBOUND') — determines whether the order references a Supplier or Customer. |
+| `Password_Hash` | **Stored** | Employee | Securely hashed password using Werkzeug's PBKDF2. |
+| `Password_Plain` | **Stored (Demo)** | Employee | Plaintext password stored alongside for presentation/demo visibility. |
+
+### 4.3 Constraints Used
+
+| Constraint | Where | SQL |
+|------------|-------|-----|
+| **CHECK** | Employee.Salary | `CHECK (Salary >= 0)` |
+| **CHECK** | Product.Unit_Price | `CHECK (Unit_Price > 0)` |
+| **CHECK** | Product.Reorder_Lvl | `CHECK (Reorder_Lvl >= 0)` |
+| **CHECK** | Inventory.Quantity_On_Hand | `CHECK (Quantity_On_Hand >= 0)` |
+| **CHECK** | Warehouse.Capacity | `CHECK (Capacity > 0)` |
+| **CHECK** | Order_Item.Quantity | `CHECK (Quantity > 0)` |
+| **UNIQUE** | Employee.Email | Prevents duplicate emails |
+| **UNIQUE** | Warehouse.Manager_ID | Enforces 1:1 relationship |
+| **ON DELETE CASCADE** | Emp_Phone, Manager, Worker, Inventory, Order_Item | Dependent records are auto-deleted when parent is removed |
+| **ON DELETE SET NULL** | Product.Category_ID, Warehouse.Manager_ID | FK set to NULL if referenced record is deleted |
+| **DEFAULT** | Inventory.Quantity_On_Hand | `DEFAULT 0` — new inventory entries start at zero |
+| **DEFAULT** | Orders.Order_Date | `DEFAULT CURRENT_TIMESTAMP` — auto-timestamps order creation |
+
+---
+
+## 5. Normalization — Form Used with Justification
+
+### Target: Third Normal Form (3NF)
+
+All tables in our schema satisfy **3NF**. Here is the justification:
+
+### 5.1 First Normal Form (1NF) ✅
+
+**Rule**: Every column must hold atomic (indivisible) values; no repeating groups.
+
+**How we satisfy it**:
+- The `Phone_No` attribute of Employee was originally a multivalued attribute (one employee can have multiple phones). We decomposed it into a separate `Emp_Phone` table with a composite key `(Emp_ID, Phone_No)`, ensuring every cell is atomic.
+- All other columns store single, scalar values.
+
+### 5.2 Second Normal Form (2NF) ✅
+
+**Rule**: Must be in 1NF + no partial dependency (non-key attribute must depend on the *entire* primary key, not just part of it).
+
+**How we satisfy it**:
+- Tables with composite primary keys:
+  - `Emp_Phone(Emp_ID, Phone_No)` — No non-key attributes exist, so 2NF is trivially satisfied.
+  - `Inventory(Whs_ID, Product_ID)` — The only non-key attribute is `Quantity_On_Hand`, which depends on the *full composite key* (specific warehouse + specific product), not on either alone.
+- All single-PK tables are automatically in 2NF.
+
+### 5.3 Third Normal Form (3NF) ✅
+
+**Rule**: Must be in 2NF + no transitive dependency (non-key attributes must not depend on other non-key attributes).
+
+**How we satisfy it**:
+- **Category decomposition**: If we had stored `Cat_Name` directly in the `Product` table, it would create a transitive dependency: `Product_ID → Category_ID → Cat_Name`. By normalizing `Category` into its own table with `Category_ID` as PK, we eliminate this transitive dependency.
+- **Employee ISA decomposition**: Role-specific attributes (`Bonus_Pct` for Manager, `Shift` for Worker) are stored in separate subclass tables, not in the Employee superclass. This avoids NULL-heavy columns and transitive dependencies.
+- **Derived attribute handling**: `Age` is NOT stored in any table. It is computed on-the-fly via the `CalculateAge()` UDF inside the `Employee_Directory_View`. Storing both `DOB` and `Age` would be a transitive dependency (`DOB → Age`), which we avoid.
+
+### 5.4 Why Not BCNF?
+
+Our schema actually satisfies BCNF as well in most tables (every determinant is a candidate key). However, we target 3NF as the formal requirement because:
+1. It is sufficient for eliminating all update, insertion, and deletion anomalies.
+2. BCNF can sometimes sacrifice dependency preservation, which is not desirable for our use case.
+
+---
+
+## 6. Schema in 3NF
+
+The complete schema consists of **12 tables**, **2 indexes**, **2 functions**, **2 views**, **2 procedures**, and **2 triggers**. The DDL is in `schema.sql`.
+
+### 6.1 Table Listing
+
+```
+Category        (Category_ID PK, Cat_Name UNIQUE)
+Product         (Product_ID PK, Product_Name, Reorder_Lvl, Unit_Price, Category_ID FK)
+Employee        (Emp_ID PK, Name, Email UNIQUE, Password_Hash, Password_Plain, DOB, Salary)
+Emp_Phone       (Emp_ID FK, Phone_No)  — Composite PK
+Manager         (Emp_ID PK/FK, Bonus_Pct)
+Worker          (Emp_ID PK/FK, Shift)
+Warehouse       (Whs_ID PK, Location, Capacity, Manager_ID FK UNIQUE)
+Inventory       (Whs_ID FK, Product_ID FK, Quantity_On_Hand)  — Composite PK
+Supplier        (Sup_ID PK, Sup_Name, Email UNIQUE)
+Customer        (Cust_ID PK, Name, Address)
+Orders          (Order_ID PK, Order_Date, Order_Type ENUM, Supplier_ID FK, Customer_ID FK)
+Order_Item      (Item_ID PK, Order_ID FK, Product_ID FK, Quantity, Price)
+```
+
+### 6.2 Indexes
+
+```sql
+CREATE INDEX idx_emp_email ON Employee(Email);    -- Speeds up login queries
+CREATE INDEX idx_prod_name ON Product(Product_Name);  -- Speeds up product search
+```
+
+---
+
+## 7. RDBMS Features Used in Backend
+
+This is the core strength of our project. We demonstrate **six** advanced RDBMS concepts:
+
+### 7.1 User-Defined Functions (UDFs)
+
+#### Function 1: `CalculateAge(birth_date DATE) → INT`
+
+```sql
+CREATE FUNCTION CalculateAge(birth_date DATE) 
+RETURNS INT
+DETERMINISTIC
+BEGIN
+    RETURN TIMESTAMPDIFF(YEAR, birth_date, CURDATE());
+END
+```
+
+**Purpose**: Dynamically computes an employee's age from their `DOB`. This avoids storing a derived attribute (`Age`) in the table, which would violate 3NF (transitive dependency: `DOB → Age`).
+
+**Where it's used**: Inside the `Employee_Directory_View` and displayed on the Employees page and Reports page. The "Age (UDF)" column label explicitly indicates it's computed by this function.
+
+#### Function 2: `GetOrderTotal(o_id INT) → DECIMAL(12,2)`
+
+```sql
+CREATE FUNCTION GetOrderTotal(o_id INT) 
+RETURNS DECIMAL(12,2)
+READS SQL DATA
+BEGIN
+    DECLARE total DECIMAL(12,2);
+    SELECT IFNULL(SUM(Quantity * Price), 0) INTO total 
+    FROM Order_Item WHERE Order_ID = o_id;
+    RETURN total;
+END
+```
+
+**Purpose**: Calculates the total monetary value of any order by summing `Quantity × Price` across all its line items. This avoids storing redundant totals in the `Orders` table.
+
+**Where it's used**: In the Orders listing API (`GET /api/orders`) — every order row shows the total amount computed by this UDF. Also available as a standalone report endpoint (`GET /api/reports/order-total/<id>`).
+
+---
+
+### 7.2 Views
+
+#### View 1: `Stock_Valuation_View`
+
+```sql
+CREATE VIEW Stock_Valuation_View AS
+SELECT w.Whs_ID, w.Location, p.Product_ID, p.Product_Name, 
+       i.Quantity_On_Hand, p.Unit_Price,
+       (i.Quantity_On_Hand * p.Unit_Price) AS Total_Value
+FROM Inventory i
+JOIN Product p ON i.Product_ID = p.Product_ID
+JOIN Warehouse w ON i.Whs_ID = w.Whs_ID;
+```
+
+**Purpose**: Provides a pre-joined, business-ready view of inventory valuation. Instead of writing a 3-table JOIN every time, the backend simply queries `SELECT * FROM Stock_Valuation_View`. The computed column `Total_Value` is a derived attribute calculated on-the-fly.
+
+**Where it's used**: Reports page → "Stock Valuation" section, and Dashboard → Inventory Value KPI.
+
+#### View 2: `Employee_Directory_View`
+
+```sql
+CREATE VIEW Employee_Directory_View AS
+SELECT e.Emp_ID, e.Name, e.Email, 
+       CalculateAge(e.DOB) AS Age, 
+       e.Salary,
+       CASE 
+           WHEN m.Emp_ID IS NOT NULL THEN 'Manager'
+           WHEN w.Emp_ID IS NOT NULL THEN 'Worker'
+           ELSE 'Unassigned'
+       END AS Role
+FROM Employee e
+LEFT JOIN Manager m ON e.Emp_ID = m.Emp_ID
+LEFT JOIN Worker w ON e.Emp_ID = w.Emp_ID;
+```
+
+**Purpose**: Resolves the ISA hierarchy (Employee → Manager/Worker) into a flat, queryable view. Uses `LEFT JOIN` on both subclass tables and a `CASE` statement to determine the role. Also invokes the `CalculateAge()` UDF to compute ages dynamically.
+
+**Where it's used**: Login authentication (to determine user's role), Reports page → "Employee Directory" section, Employees page data display.
+
+---
+
+### 7.3 Stored Procedures
+
+#### Procedure 1: `PlaceOutboundOrder` (with ACID Transaction)
+
+```sql
+CREATE PROCEDURE PlaceOutboundOrder(
+    IN p_Cust_ID INT, IN p_Product_ID INT, 
+    IN p_Quantity INT, IN p_Whs_ID INT
+)
+BEGIN
+    DECLARE v_Stock INT;
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; RESIGNAL; END;
+    
+    START TRANSACTION;
+    
+    SELECT Quantity_On_Hand INTO v_Stock FROM Inventory 
+    WHERE Product_ID = p_Product_ID AND Whs_ID = p_Whs_ID FOR UPDATE;
+    
+    IF v_Stock < p_Quantity THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Insufficient stock!';
+    ELSE
+        INSERT INTO Orders (Order_Type, Customer_ID) VALUES ('OUTBOUND', p_Cust_ID);
+        INSERT INTO Order_Item (...) VALUES (...);
+        UPDATE Inventory SET Quantity_On_Hand = Quantity_On_Hand - p_Quantity ...;
+    END IF;
+    
+    COMMIT;
+END
+```
+
+**RDBMS concepts demonstrated**:
+- **ACID Transaction**: `START TRANSACTION` → `COMMIT` / `ROLLBACK` ensures atomicity — either ALL three operations succeed (insert order, insert item, deduct stock), or NONE do.
+- **`FOR UPDATE` Row Lock**: Prevents race conditions in concurrent environments by locking the inventory row being read.
+- **`SIGNAL SQLSTATE '45000'`**: Custom error signaling — if insufficient stock, the procedure aborts the transaction and sends a meaningful error message back to the application.
+- **`EXIT HANDLER FOR SQLEXCEPTION`**: Ensures that any unexpected SQL error triggers a `ROLLBACK`, preventing partial commits.
+
+**Where it's used**: Orders page → "Ship Out" (Outbound) mode. Backend calls `cursor.callproc('PlaceOutboundOrder', (...))`.
+
+#### Procedure 2: `GetLowStockAlerts` (with Cursor)
+
+```sql
+CREATE PROCEDURE GetLowStockAlerts()
+BEGIN
+    DECLARE done INT DEFAULT FALSE;
+    DECLARE v_Whs INT; DECLARE v_Prod VARCHAR(200);
+    DECLARE v_Qty INT; DECLARE v_Reorder INT;
+    
+    DECLARE stock_cursor CURSOR FOR 
+        SELECT i.Whs_ID, p.Product_Name, i.Quantity_On_Hand, p.Reorder_Lvl
+        FROM Inventory i JOIN Product p ON i.Product_ID = p.Product_ID
+        WHERE i.Quantity_On_Hand <= p.Reorder_Lvl;
+    
+    DECLARE CONTINUE HANDLER FOR NOT FOUND SET done = TRUE;
+    
+    CREATE TEMPORARY TABLE LowStockReport (...);
+    
+    OPEN stock_cursor;
+    read_loop: LOOP
+        FETCH stock_cursor INTO v_Whs, v_Prod, v_Qty, v_Reorder;
+        IF done THEN LEAVE read_loop; END IF;
+        INSERT INTO LowStockReport VALUES (v_Whs, v_Prod, v_Qty, v_Reorder);
+    END LOOP;
+    CLOSE stock_cursor;
+    
+    SELECT * FROM LowStockReport;
+END
+```
+
+**RDBMS concepts demonstrated**:
+- **Explicit Cursor**: Declares, opens, fetches row-by-row, and closes a cursor. This is a mandatory DBMS course concept.
+- **Loop + Handler**: Uses `CONTINUE HANDLER FOR NOT FOUND` to gracefully stop iteration when no more rows exist.
+- **Temporary Table**: Results are accumulated in a session-scoped temp table, then returned as a result set.
+
+**Where it's used**: Reports page → "Low Stock Alerts" section. Backend calls `cursor.callproc('GetLowStockAlerts')`.
+
+---
+
+### 7.4 Triggers
+
+#### Trigger 1: `Before_Employee_Insert` (Validation)
+
+```sql
+CREATE TRIGGER Before_Employee_Insert
+BEFORE INSERT ON Employee
+FOR EACH ROW
+BEGIN
+    IF NEW.Salary < 15000 THEN
+        SIGNAL SQLSTATE '45000' 
+        SET MESSAGE_TEXT = 'Salary cannot be less than minimum wage (15,000)!';
+    END IF;
+END
+```
+
+**Purpose**: Business rule enforcement at the database level. Even if the frontend or API has a bug, the database itself will reject any employee with salary below ₹15,000. This is a **BEFORE trigger** — it fires before the row is inserted, giving us a chance to abort.
+
+**Where it's verified**: Employees page → try adding an employee with salary < 15,000 → the trigger fires and the error message propagates through the API to the React frontend as a toast notification.
+
+#### Trigger 2: `After_Inbound_OrderItem_Insert` (Auto-update)
+
+```sql
+CREATE TRIGGER After_Inbound_OrderItem_Insert
+AFTER INSERT ON Order_Item
+FOR EACH ROW
+BEGIN
+    DECLARE v_Order_Type ENUM('INBOUND', 'OUTBOUND');
+    SELECT Order_Type INTO v_Order_Type FROM Orders WHERE Order_ID = NEW.Order_ID;
+    
+    IF v_Order_Type = 'INBOUND' THEN
+        UPDATE Inventory 
+        SET Quantity_On_Hand = Quantity_On_Hand + NEW.Quantity
+        WHERE Product_ID = NEW.Product_ID AND Whs_ID = 1;
+    END IF;
+END
+```
+
+**Purpose**: Automatically adjusts warehouse inventory whenever an inbound shipment is recorded. The application only inserts a row into `Order_Item` — the trigger detects this and silently runs the `UPDATE Inventory` in the background. This is an **AFTER trigger** — it fires after the insert succeeds.
+
+**Design choice**: We deliberately use **two different mechanisms** for inventory management:
+- **Outbound** orders use a **Stored Procedure with Transactions** (explicit, atomic, procedural)
+- **Inbound** orders use a **Trigger** (implicit, reactive, automatic)
+
+This demonstrates mastery of both approaches to the evaluator.
+
+**Where it's verified**: Orders page → "Receive In" (Inbound) mode → place an inbound order → navigate to Inventory page → observe that `Quantity_On_Hand` has increased automatically without any explicit update call.
+
+---
+
+### 7.5 Transactions (ACID Properties)
+
+The `PlaceOutboundOrder` procedure demonstrates all four ACID properties:
+
+| Property | How it's demonstrated |
+|----------|----------------------|
+| **Atomicity** | If stock check fails, `SIGNAL` → `ROLLBACK` ensures no partial data exists |
+| **Consistency** | `CHECK` constraints and `SIGNAL` ensure quantity never goes negative |
+| **Isolation** | `FOR UPDATE` row lock prevents concurrent modifications |
+| **Durability** | `COMMIT` writes the changes permanently to disk |
+
+---
+
+## 8. Additional Frontend Features
+
+### 8.1 Role-Based Access Control (RBAC)
+
+The system distinguishes between **Manager** and **Worker** logins:
+
+| Feature | Manager | Worker |
+|---------|:-------:|:------:|
+| View all data tables | ✅ | ✅ |
+| Add / Edit / Delete master data | ✅ | ❌ |
+| Place Outbound orders | ✅ | ✅ |
+| Place Inbound orders (receives shipments) | ✅ | ❌ |
+| View Reports & Analytics | ✅ | ❌ |
+| See Inventory Financial Value | ✅ | ❌ |
+
+RBAC is enforced at **two layers**:
+1. **Frontend**: Buttons are conditionally rendered based on `user.role` from React Context.
+2. **Backend**: API routes use `@manager_required` decorator, returning HTTP 403 for unauthorized attempts.
+
+### 8.2 Live Client-Side Search / Filtering
+
+Every data table has a search bar that filters records **in real-time** as the user types, without making any new API calls. This is implemented using JavaScript's `Array.filter()` on the already-fetched data.
+
+### 8.3 Interactive Slide-Over Panels
+
+Add/Edit forms use animated slide-over panels (powered by Framer Motion) instead of navigating to separate form pages. This provides a modern, single-page application (SPA) experience.
+
+### 8.4 Toast Notification System
+
+All CRUD operations and database errors display auto-dismissing toast notifications at the bottom-right corner. Success messages show in green; errors (including SQL trigger/procedure failures) show in red.
+
+### 8.5 Expandable Order History
+
+On the Orders page, clicking any order row **expands** it to reveal the `Order_Item` records (weak entity), showing the product name, quantity, unit price, and line total. This demonstrates the parent-child (1:N) relationship visually.
+
+### 8.6 Data Visualization
+
+The Dashboard includes:
+- **Bar Chart**: Stock levels broken down by Category (via `GROUP BY` aggregate query)
+- **Doughnut Chart**: Category distribution visualization
+- **KPI Cards**: Real-time counts of Products, Orders, Employees, Warehouses, Suppliers, Customers, and total Inventory Value
+
+### 8.7 Skeleton Loading States
+
+While data is being fetched from the API, all tables display animated skeleton placeholders instead of blank screens, improving perceived performance.
+
+### 8.8 GUI Validations (3-Layer Validation Architecture)
+
+The application implements a **three-layer validation architecture** to ensure data integrity at every level:
+
+#### Layer 1: HTML5 Native Browser Validations
+
+These are enforced directly in the HTML `<input>` and `<select>` elements. The browser blocks form submission and shows native tooltip errors if violated.
+
+| Validation | Fields | HTML Attribute | Effect |
+|------------|--------|----------------|--------|
+| **Required fields** | Name, Email, Price, Quantity, DOB, etc. | `required` | Cannot submit empty form |
+| **Email format** | Employee Email, Supplier Email | `type="email"` | Must match `x@y.z` pattern |
+| **Numeric only** | Price, Salary, Quantity, Capacity | `type="number"` | Blocks alphabetic input |
+| **Minimum value (Price)** | Product Unit Price | `min="0.01"` | Price must be > 0 |
+| **Minimum value (Quantity)** | Order Quantity | `min="1"` | Must order at least 1 unit |
+| **Minimum value (Salary)** | Employee Salary | `min="15000"` | Matches the MySQL trigger threshold |
+| **Minimum value (Capacity)** | Warehouse Capacity | `min="1"` | Warehouse must hold ≥ 1 unit |
+| **Decimal precision** | Product Unit Price | `step="0.01"` | Accepts up to 2 decimal places |
+
+#### Layer 2: React Application-Level Validations
+
+These are JavaScript-driven validations within the React components:
+
+| Validation | Where | How it works |
+|------------|-------|-------------|
+| **Login error display** | Login page | If credentials are incorrect, the API returns an error and the login form displays a red error banner (`"Invalid credentials"`) without page navigation |
+| **Delete confirmation** | All CRUD pages | Every delete action triggers a browser `confirm()` dialog (e.g., "Delete category Electronics?"). The DELETE request is only sent if the user clicks OK |
+| **Double-submit prevention** | Order form | While submitting (`isSubmitting` state), the submit button is `disabled` with visual opacity change, preventing accidental double-orders |
+| **Composite key lock on edit** | Inventory page | When editing an existing inventory record, the Warehouse and Product dropdowns are `disabled` — you can only change the quantity, not the composite PK |
+
+#### Layer 3: Backend-Propagated Database Validations (shown as Toast Errors)
+
+These validations originate from MySQL constraints, triggers, and procedures. The error message propagates through Flask → JSON → Axios → React Toast:
+
+| Scenario | MySQL Source | Error Message Displayed |
+|----------|-------------|------------------------|
+| **Salary below minimum** | `Before_Employee_Insert` TRIGGER | _"Salary cannot be less than minimum wage (15,000)!"_ |
+| **Insufficient stock for outbound order** | `PlaceOutboundOrder` PROCEDURE + `SIGNAL` | _"Insufficient stock!"_ |
+| **Duplicate email** | `UNIQUE` constraint on `Employee.Email` | _"Duplicate entry 'x@y.com' for key 'Email'"_ |
+| **Duplicate category name** | `UNIQUE` constraint on `Category.Cat_Name` | _"Duplicate entry 'Electronics' for key 'Cat_Name'"_ |
+| **Foreign key violation on delete** | `FOREIGN KEY` constraint | _"Cannot delete — referenced by other records"_ |
+| **Negative quantity** | `CHECK (Quantity_On_Hand >= 0)` | _"Check constraint violated"_ |
+| **Zero or negative price** | `CHECK (Unit_Price > 0)` | _"Check constraint violated"_ |
+
+#### RBAC as Visual Validation
+
+In addition to the above, **Role-Based Access Control** acts as a form of preventive validation:
+
+- **Workers cannot see** Add/Edit/Delete buttons — they are removed from the DOM entirely (not just hidden via CSS), making it impossible to even attempt unauthorized actions.
+- The **Inbound order toggle** is absent from the Orders page for Workers.
+- The **Reports sidebar link** is invisible to Workers.
+- Even if a Worker manipulates the browser to call a restricted API endpoint, the backend's `@manager_required` decorator returns `HTTP 403 Forbidden`.
+
+> **Key Takeaway**: Validation is enforced at the **form level** (HTML5), **application level** (React), and **database level** (MySQL triggers/constraints). This multi-layered approach ensures that invalid data can never reach the database, regardless of which layer is bypassed.
+
+## 9. Technology Stack
+
+### 9.1 Complete Stack Overview
+
+| Layer | Technology | Version | Purpose |
+|-------|-----------|---------|---------|
+| **Frontend** | React.js | 19 | SPA UI framework |
+| **Build Tool** | Vite | 8 | Lightning-fast dev server & bundler |
+| **Styling** | TailwindCSS | 4 | Utility-first CSS framework |
+| **Animations** | Framer Motion | 11 | Slide-over panels, toast animations |
+| **Charts** | Chart.js + react-chartjs-2 | 4 / 5 | Dashboard bar & doughnut charts |
+| **Icons** | Lucide React | — | SVG icon library |
+| **HTTP Client** | Axios | — | API communication |
+| **Routing** | React Router DOM | 7 | Client-side SPA navigation |
+| **Backend** | Python Flask | 3 | REST API server |
+| **CORS** | flask-cors | — | Cross-Origin Resource Sharing |
+| **DB Connector** | mysql-connector-python | — | Python ↔ MySQL communication |
+| **Authentication** | Werkzeug | — | Password hashing (PBKDF2) |
+| **Database** | MySQL | 8.0 | RDBMS engine |
+
+### 9.2 Architecture Diagram
+
+```
+┌────────────────────────┐         HTTP (JSON)        ┌─────────────────────┐
+│   React Frontend       │  ←─────────────────────→   │   Flask REST API    │
+│   (Port 5173)          │   GET/POST/PUT/DELETE       │   (Port 5000)       │
+│                        │                             │                     │
+│  • React Router (SPA)  │                             │  • @login_required  │
+│  • AuthContext         │                             │  • @manager_required│
+│  • Axios + Bearer Token│                             │  • JSON responses   │
+│  • TailwindCSS         │                             │  • mysql-connector  │
+│  • Chart.js            │                             │                     │
+└────────────────────────┘                             └─────────┬───────────┘
+                                                                 │ SQL
+                                                                 ▼
+                                                       ┌─────────────────────┐
+                                                       │   MySQL 8.0        │
+                                                       │   (wms_db)          │
+                                                       │                     │
+                                                       │  • 12 Tables (3NF)  │
+                                                       │  • 2 Views          │
+                                                       │  • 2 UDFs           │
+                                                       │  • 2 Procedures     │
+                                                       │  • 2 Triggers       │
+                                                       │  • 2 Indexes        │
+                                                       └─────────────────────┘
+```
+
+### 9.3 Integration Pattern
+
+The frontend and backend are **fully decoupled**:
+
+1. **Frontend** runs independently on `localhost:5173` (Vite dev server)
+2. **Backend** runs independently on `localhost:5000` (Flask)
+3. **Communication**: The frontend sends HTTP requests with `Authorization: Bearer <emp_id>:<role>` headers. The backend validates this token against the database and returns JSON.
+4. **No server-side rendering**: The backend never serves HTML. It is a pure REST API.
+
+### 9.4 Authentication Flow
+
+```
+1. User enters email + password on Login page
+2. Frontend sends POST /api/login { email, password }
+3. Backend queries Employee_Directory_View for the email
+4. Backend verifies password using werkzeug.check_password_hash()
+5. Backend returns { token: "1:Manager", user: { id, name, role } }
+6. Frontend stores token in localStorage
+7. All subsequent API calls include Authorization: Bearer 1:Manager header
+8. Backend extracts emp_id and role from the token to enforce RBAC
+```
+
+---
+
+## Summary of RDBMS Concepts Demonstrated
+
+| # | Concept | Where | SQL Object |
+|---|---------|-------|------------|
+| 1 | **Stored Procedure** | Outbound Orders | `PlaceOutboundOrder()` |
+| 2 | **Cursor** | Low Stock Report | `GetLowStockAlerts()` |
+| 3 | **Trigger (BEFORE)** | Employee salary validation | `Before_Employee_Insert` |
+| 4 | **Trigger (AFTER)** | Inbound inventory auto-update | `After_Inbound_OrderItem_Insert` |
+| 5 | **View** | Stock Valuation report | `Stock_Valuation_View` |
+| 6 | **View** | Employee Directory | `Employee_Directory_View` |
+| 7 | **UDF** | Age calculation | `CalculateAge()` |
+| 8 | **UDF** | Order total calculation | `GetOrderTotal()` |
+| 9 | **Transaction** | ACID outbound ordering | `START TRANSACTION / COMMIT / ROLLBACK` |
+| 10 | **SIGNAL** | Custom error handling | `SIGNAL SQLSTATE '45000'` |
+| 11 | **Indexes** | Query optimization | `idx_emp_email`, `idx_prod_name` |
+| 12 | **CHECK constraints** | Data integrity | On Salary, Price, Quantity, Capacity |
+| 13 | **CASCADE / SET NULL** | Referential integrity | `ON DELETE CASCADE`, `ON DELETE SET NULL` |
+| 14 | **Composite Keys** | Weak/Associative entities | `Emp_Phone`, `Inventory` |
+| 15 | **ENUM** | Domain constraint | `Orders.Order_Type` |
+
+---
+
+> **End of Explanation Document.**  
+> This document can be used as the foundation for the final report. The actual report would add:
+> - Group member details filled in  
+> - EER diagram image (from `eer_diagram.xml` rendered in draw.io)
+> - 3–4 frontend screenshots showing validation, trigger, report generation, etc.
+> - Contributor names in brackets for each section

@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NexGen WMS</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <!-- Chart.js for beautiful analytics -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; background-color: #f3f4f6; }
+        .glass-panel { background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(10px); border-radius: 16px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03); }
+        /* Auto dismiss alert animation */
+        @keyframes fadeOut { 0% {opacity: 1;} 80% {opacity: 1;} 100% {opacity: 0; display: none;} }
+        .flash-msg { animation: fadeOut 5s forwards; }
+    </style>
+</head>
+<body class="text-gray-800 antialiased h-screen flex overflow-hidden">
+
+    <!-- Sidebar Navigation -->
+    <div class="w-64 bg-gray-900 text-white flex flex-col h-full shadow-2xl z-20 transition-all duration-300">
+        <div class="p-6 flex items-center justify-center border-b border-gray-800">
+            <i class="fas fa-boxes fa-2x text-blue-400 mr-3"></i>
+            <h1 class="text-2xl font-bold tracking-wider">Nex<span class="text-blue-400">Gen</span></h1>
+        </div>
+        
+        <!-- User Profile Quick View -->
+        <div class="px-6 py-4 border-b border-gray-800 bg-gray-900/50">
+            <p class="text-xs text-gray-400 uppercase tracking-wider mb-1">Identified As</p>
+            <div class="flex items-center">
+                <div class="h-8 w-8 rounded-full bg-blue-500 flex items-center justify-center font-bold mr-3 shadow-lg">{{ session.get('name', 'U')[0] }}</div>
+                <div>
+                    <h3 class="text-sm font-semibold truncate">{{ session.get('name', 'Unknown User') }}</h3>
+                    {% if session.get('role') == 'Manager' %}
+                        <span class="text-xs bg-purple-500/20 text-purple-300 px-2 py-0.5 rounded border border-purple-500/30">Manager</span>
+                    {% else %}
+                        <span class="text-xs bg-gray-500/20 text-gray-300 px-2 py-0.5 rounded border border-gray-500/30">Floor Worker</span>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <nav class="flex-1 px-4 py-6 space-y-2">
+            <a href="{{ url_for('dashboard') }}" class="flex items-center px-4 py-3 rounded-xl transition group {% if request.endpoint == 'dashboard' %}bg-blue-600 text-white shadow-md shadow-blue-500/20{% else %}text-gray-400 hover:bg-gray-800 hover:text-white{% endif %}">
+                <i class="fas fa-chart-pie w-6"></i> <span class="font-semibold">Dashboard</span>
+            </a>
+            
+            <a href="{{ url_for('inventory') }}" class="flex items-center px-4 py-3 rounded-xl transition group {% if request.endpoint == 'inventory' %}bg-blue-600 text-white shadow-md shadow-blue-500/20{% else %}text-gray-400 hover:bg-gray-800 hover:text-white{% endif %}">
+                <i class="fas fa-warehouse w-6"></i> <span class="font-semibold">Inventory</span>
+                {% if session.get('role') != 'Manager' %}<i class="fas fa-eye ml-auto text-[10px] opacity-50" title="View Only"></i>{% endif %}
+            </a>
+            
+            <a href="{{ url_for('orders') }}" class="flex items-center px-4 py-3 rounded-xl transition group {% if request.endpoint == 'orders' %}bg-blue-600 text-white shadow-md shadow-blue-500/20{% else %}text-gray-400 hover:bg-gray-800 hover:text-white{% endif %}">
+                <i class="fas fa-shopping-cart w-6"></i> <span class="font-semibold">Orders</span>
+            </a>
+            
+            <!-- RBAC: Hide Reports from Workers entirely -->
+            {% if session.get('role') == 'Manager' %}
+            <a href="{{ url_for('reports') }}" class="flex items-center px-4 py-3 rounded-xl transition group {% if request.endpoint == 'reports' %}bg-blue-600 text-white shadow-md shadow-blue-500/20{% else %}text-gray-400 hover:bg-gray-800 hover:text-white{% endif %}">
+                <i class="fas fa-file-alt w-6"></i> <span class="font-semibold">Reports & Analytics</span>
+            </a>
+            {% endif %}
+        </nav>
+        
+        <div class="p-4 border-t border-gray-800">
+            <a href="{{ url_for('logout') }}" class="flex items-center justify-center px-4 py-2 text-sm text-red-400 hover:text-red-300 hover:bg-red-400/10 rounded-lg transition">
+                <i class="fas fa-sign-out-alt mr-2"></i> Terminate Session
+            </a>
+        </div>
+    </div>
+
+    <!-- Main Content Area -->
+    <div class="flex-1 flex flex-col h-full relative overflow-y-auto w-full">
+        <!-- Top header bar -->
+        <header class="h-20 bg-white/80 backdrop-blur-md border-b border-gray-200 flex items-center justify-between px-8 z-10 sticky top-0">
+            <div>
+                <h2 class="text-2xl font-bold text-gray-800 tracking-tight">{% block header_title %}Operations Console{% endblock %}</h2>
+                <p class="text-sm text-gray-500 font-medium mt-0.5">{% block header_subtitle %}Warehouse Management System{% endblock %}</p>
+            </div>
+            <div class="flex items-center space-x-4 bg-gray-50 px-4 py-2 rounded-lg border border-gray-100">
+                <span class="text-sm font-semibold text-gray-600"><i class="fas fa-circle text-green-500 text-[10px] mr-2 animate-pulse"></i> DB Connector Active</span>
+            </div>
+        </header>
+
+        <!-- Flash Messaging -->
+        <div class="w-full px-8 pt-6 z-50">
+            {% with messages = get_flashed_messages(with_categories=true) %}
+              {% if messages %}
+                {% for category, message in messages %}
+                  <div class="flash-msg p-4 mb-4 rounded-xl shadow-lg border flex items-center
+                    {% if category == 'success' %} bg-green-50 text-green-800 border-green-300
+                    {% elif category == 'danger' %} bg-red-50 text-red-800 border-red-300
+                    {% else %} bg-blue-50 text-blue-800 border-blue-300 {% endif %}" role="alert">
+                    <i class="fas {% if category == 'success' %}fa-check-circle{% else %}fa-exclamation-triangle{% endif %} mr-3 text-xl"></i>
+                    <span class="font-semibold">{{ message }}</span>
+                  </div>
+                {% endfor %}
+              {% endif %}
+            {% endwith %}
+        </div>
+
+        <!-- Dynamic Content -->
+        <main class="flex-1 p-8 pb-12 w-full">
+            {% block content %}{% endblock %}
+        </main>
+    </div>
+
+</body>
+</html>

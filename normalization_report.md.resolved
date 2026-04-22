@@ -1,0 +1,87 @@
+# Normalization from UNF to 3NF
+
+This document details the logical translation of our Warehouse Management System EER diagram into relational tables, applying normalization up to the Third Normal Form (3NF). This directly satisfies **Sections 4 and 5** of your Course Project Report.
+
+---
+
+## 1. Unnormalized Form (UNF) / Initial Mapping
+
+Initial direct mapping from the EER diagram often leads to schemas with repeating groups, partial dependencies, and transitive dependencies. 
+
+*Initial Mapping:*
+- **Employee** (<u>Employee_ID</u>, Name, Email, DOB, Age_Derived, {Phone_Number}, Salary, Role_Type, Bonus, Shift_Type)
+- **Warehouse** (<u>Warehouse_ID</u>, Location, Capacity, Manager_ID) 
+- **Product** (<u>Product_ID</u>, Unit_Price, Category_ID, Category_Name, Reorder_Level)
+- **Order** (<u>Order_ID</u>, Date, Type, Supplier_ID, Customer_ID, Total_Amount_Derived)
+- **Order_Item** (<u>Order_ID</u>, <u>Product_ID</u>, Product_Name, Quantity, Price)
+- **Supplier** (<u>Supplier_ID</u>, Sup_Name, Email)
+- **Customer** (<u>Customer_ID</u>, Cust_Name, Address)
+
+---
+
+## 2. First Normal Form (1NF)
+
+**Rule for 1NF:** Eliminate repeating groups and ensure all attributes are atomic (no multivalued attributes).
+
+**Justification & Action:** 
+In the UNF `Employee` table, the `{Phone_Number}` attribute is multivalued (an employee can have both a personal and work phone). To reach 1NF, we must create a separate table for phone numbers with a composite primary key.
+
+*Changes made for 1NF:*
+- Remove `{Phone_Number}` from **Employee**.
+- Create **Employee_Phone** (<u>Employee_ID</u>, <u>Phone_Number</u>).
+
+---
+
+## 3. Second Normal Form (2NF)
+
+**Rule for 2NF:** The schema must be in 1NF, and all non-key attributes must be fully functionally dependent on the entire primary key (eliminate partial dependencies).
+
+**Justification & Action:** 
+Look at tables with composite primary keys, such as `Order_Item`.
+In our UNF mapping: **Order_Item** (<u>Order_ID</u>, <u>Product_ID</u>, Product_Name, Quantity, Price).
+The attribute `Product_Name` only depends on `Product_ID`, not on the `Order_ID`. This is a partial dependency.
+
+*Changes made for 2NF:*
+- Remove `Product_Name` from **Order_Item** (it belongs strictly in the `Product` table).
+- The `Order_Item` table becomes: **Order_Item** (<u>Order_ID</u>, <u>Product_ID</u>, Quantity, Price).
+
+---
+
+## 4. Third Normal Form (3NF)
+
+**Rule for 3NF:** The schema must be in 2NF, and no non-prime attribute should depend on another non-prime attribute (eliminate transitive dependencies). 
+
+**Justification & Action:**
+Transitive dependencies often manifest as derivable data or data belonging to another entity.
+1.  **Product Table:** `Category_Name` transitively depends on `Category_ID` (Product_ID &rarr; Category_ID &rarr; Category_Name). We must move `Category_Name` out.
+2.  **Derived Attributes:** `Age` in Employee and `Total_Amount` in Order are transitive dependencies (they depend on DOB and Order_Items quantities, respectively). In strict 3NF database design, we do not store derived data; it is calculated dynamically using SQL Views or application-side logic to prevent update anomalies.
+
+*Changes made for 3NF:*
+- Create a distinct **Category** table. Remove `Category_Name` from **Product**.
+- Drop the `Age` column from **Employee**. (We will calculate this with SQL: `YEAR(CURDATE()) - YEAR(DOB)`).
+- Drop the `Total_Amount` column from **Order**. (We will calculate this by summing items via SQL aggregate functions).
+
+---
+
+## 5. Final Schema in Appropriate Normal Form (Section 5 of Report)
+
+The following represents the final validated Schema perfectly normalized to 3NF.
+
+### Subclass / Employee Hierarchy
+1.  **Employee** (<u>Employee_ID</u>, Name, Email, DOB, Salary, Role_Type)
+    *   *Note: Role_Type (e.g., 'Manager', 'Worker') identifies the subclass.*
+2.  **Manager** (<u>Employee_ID(FK)</u>, Bonus_Percentage)
+3.  **Worker** (<u>Employee_ID(FK)</u>, Shift_Type)
+4.  **Employee_Phone** (<u>Employee_ID(FK)</u>, <u>Phone_Number</u>)
+
+### Core Base Tables
+5.  **Warehouse** (<u>Warehouse_ID</u>, Location, Capacity, Manager_ID(FK))
+6.  **Category** (<u>Category_ID</u>, Category_Name)
+7.  **Product** (<u>Product_ID</u>, Unit_Price, Category_ID(FK), Reorder_Level)
+8.  **Supplier** (<u>Supplier_ID</u>, Supplier_Name, Contact_Email)
+9.  **Customer** (<u>Customer_ID</u>, Customer_Name, Shipping_Address)
+
+### Transactional & Associative Tables
+10. **Inventory** (<u>Inventory_ID</u>, Warehouse_ID(FK), Product_ID(FK), Quantity_On_Hand)
+11. **Order** (<u>Order_ID</u>, Order_Date, Order_Type, Supplier_ID(FK), Customer_ID(FK))
+12. **Order_Item** (<u>Item_ID</u>, Order_ID(FK), Product_ID(FK), Quantity, Price_At_Order)

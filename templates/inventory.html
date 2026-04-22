@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+
+{% block header_title %}Inventory Management{% endblock %}
+{% block header_subtitle %}SKU Tracking & Storage{% endblock %}
+
+{% block content %}
+<div class="grid grid-cols-1 xl:grid-cols-3 gap-8">
+    
+    {% if session.get('role') == 'Manager' %}
+    <!-- Add New Product Form (Managers Only) -->
+    <div class="xl:col-span-1">
+        <div class="glass-panel p-6 sticky top-6">
+            <h3 class="text-lg font-bold text-gray-800 mb-4 border-b border-gray-100 pb-3"><i class="fas fa-plus-circle text-blue-500 mr-2"></i>Add Master Product</h3>
+            
+            <form action="{{ url_for('inventory') }}" method="POST" class="space-y-5">
+                <div>
+                    <label class="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-2">Product Name</label>
+                    <input type="text" name="product_name" required placeholder="e.g. Mechanical Keyboard" 
+                           class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:bg-white transition outline-none shadow-inner">
+                </div>
+                
+                <div>
+                    <label class="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-2">Initial Unit Price</label>
+                    <div class="relative">
+                        <span class="absolute inset-y-0 left-0 flex items-center pl-4 text-gray-500 font-bold">$</span>
+                        <input type="number" name="price" required min="0.01" step="0.01" placeholder="99.99"
+                               class="w-full pl-8 pr-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:bg-white transition outline-none shadow-inner text-gray-800 font-semibold">
+                    </div>
+                </div>
+                
+                <div>
+                    <label class="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-2">Category</label>
+                    <select name="category_id" required class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:bg-white transition outline-none shadow-inner">
+                        <option value="" disabled selected>Select Category...</option>
+                        {% for cat in categories %}
+                            <option value="{{ cat.Category_ID }}">{{ cat.Cat_Name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                
+                <button type="submit" class="w-full mt-2 bg-blue-600 hover:bg-blue-700 text-white font-bold py-3.5 px-4 rounded-xl shadow-lg hover:shadow-blue-500/30 transition duration-300">
+                    <i class="fas fa-save mr-2"></i> Publish to Catalog
+                </button>
+            </form>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Products List (Expands to full width if Worker) -->
+    <div class="{% if session.get('role') == 'Manager' %}xl:col-span-2{% else %}xl:col-span-3{% endif %}">
+        
+        {% if session.get('role') != 'Manager' %}
+        <div class="bg-blue-50 border border-blue-200 rounded-xl p-4 mb-6 flex items-center">
+            <i class="fas fa-info-circle text-blue-500 text-xl mr-4"></i>
+            <div>
+                <h4 class="font-bold text-blue-800">Worker View Only</h4>
+                <p class="text-sm text-blue-600">You are viewing the inventory list. Addition of missing products must be raised to a Manager shift lead.</p>
+            </div>
+        </div>
+        {% endif %}
+
+        <div class="glass-panel p-6">
+            <h3 class="text-lg font-bold text-gray-800 mb-6"><i class="fas fa-list text-gray-400 mr-2"></i>Master Product Catalog</h3>
+            
+            <div class="overflow-x-auto">
+                <table class="w-full text-left">
+                    <thead>
+                        <tr class="bg-gray-50 text-gray-500 text-xs uppercase tracking-wider rounded-lg border-b border-gray-100">
+                            <th class="p-4 font-semibold">SKU</th>
+                            <th class="p-4 font-semibold">Item Description</th>
+                            <th class="p-4 font-semibold">Classification</th>
+                            <!-- Workers don't necessarily need to see price, but let's leave it to show basic list -->
+                            <th class="p-4 font-semibold text-right">Unit Value</th>
+                            <th class="p-4 font-semibold text-right">Min Threshold</th>
+                        </tr>
+                    </thead>
+                    <tbody class="text-sm">
+                        {% for pt in products %}
+                        <tr class="border-b border-gray-50 hover:bg-gray-50 transition">
+                            <td class="p-4 text-xs font-mono text-gray-400">#{{ "%04d" | format(pt.Product_ID) }}</td>
+                            <td class="p-4 font-bold text-gray-800">{{ pt.Product_Name }}</td>
+                            <td class="p-4">
+                                <span class="bg-indigo-50 border border-indigo-100 text-indigo-700 py-1 px-3 rounded-full text-xs font-bold">{{ pt.Cat_Name }}</span>
+                            </td>
+                            <td class="p-4 text-right font-medium text-gray-600">${{ "{:,.2f}".format(pt.Unit_Price) }}</td>
+                            <td class="p-4 text-right text-orange-500 font-semibold">{{ pt.Reorder_Lvl }}</td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="5" class="p-8 text-center text-gray-500">No products registered in the database.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+</div>
+{% endblock %}

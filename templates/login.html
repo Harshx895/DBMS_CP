@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NexGen WMS | Login</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        .glass-panel { background: rgba(255, 255, 255, 0.85); backdrop-filter: blur(12px); }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-gray-900 to-blue-900 h-screen flex items-center justify-center p-4 antialiased">
+
+<div class="glass-panel w-full max-w-md p-8 rounded-2xl shadow-2xl border border-gray-700/30 text-gray-800">
+    
+    <div class="text-center mb-8">
+        <div class="inline-block p-4 rounded-full bg-blue-100 text-blue-600 mb-4 shadow-inner">
+            <i class="fas fa-boxes fa-3x"></i>
+        </div>
+        <h1 class="text-3xl font-extrabold tracking-tight text-gray-900">NexGen <span class="text-blue-500">WMS</span></h1>
+        <p class="text-sm text-gray-500 mt-2 font-medium">Enterprise Warehouse Authorization Access</p>
+    </div>
+
+    <!-- Flash Messaging for Login -->
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <div class="mb-4 text-sm font-semibold rounded-lg p-3 text-center
+            {% if category == 'success' %} bg-green-100 text-green-800 border border-green-200
+            {% else %} bg-red-100 text-red-800 border border-red-200 {% endif %}">
+            {{ message }}
+          </div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    <form method="POST" action="{{ url_for('login') }}" class="space-y-6">
+        <div>
+            <label class="block text-sm font-semibold text-gray-700 mb-1">Corporate Email</label>
+            <div class="relative">
+                <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400">
+                    <i class="fas fa-envelope"></i>
+                </span>
+                <input type="email" name="email" required value="alice.s@company.com"
+                       class="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition outline-none bg-white/50 backdrop-blur-sm">
+            </div>
+        </div>
+
+        <div>
+            <label class="block text-sm font-semibold text-gray-700 mb-1">Passcode</label>
+            <div class="relative">
+                <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400">
+                    <i class="fas fa-lock"></i>
+                </span>
+                <input type="password" name="password" required value="password123"
+                       class="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition outline-none bg-white/50 backdrop-blur-sm">
+            </div>
+        </div>
+
+        <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-xl shadow-lg hover:shadow-blue-500/30 transition duration-300 transform hover:-translate-y-0.5">
+            Authenticate <i class="fas fa-arrow-right ml-2 text-sm"></i>
+        </button>
+    </form>
+
+    <div class="mt-8 pt-6 border-t border-gray-200 text-center">
+        <p class="text-xs text-gray-500 mb-2 font-medium uppercase tracking-wider">Demo Credentials</p>
+        <div class="flex justify-center space-x-4 text-sm">
+            <span class="bg-purple-100 text-purple-700 px-3 py-1 rounded-md font-semibold">Manager: alice.s@company.com</span>
+        </div>
+        <div class="flex justify-center space-x-4 text-sm mt-2">
+            <span class="bg-gray-200 text-gray-700 px-3 py-1 rounded-md font-semibold">Worker: bob.j@company.com</span>
+        </div>
+        <p class="text-xs text-gray-400 mt-2">Password: password123</p>
+    </div>
+
+</div>
+
+</body>
+</html>
